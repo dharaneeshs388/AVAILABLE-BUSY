@@ -1,0 +1,68 @@
+import sqlite3
+from flask import Flask, render_template, jsonify
+
+app = Flask(__name__)
+DB_NAME = "team.db"
+
+def get_db_connection():
+    conn = sqlite3.connect(DB_NAME)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    conn = get_db_connection()
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS team_members (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            role TEXT NOT NULL,
+            is_available BOOLEAN NOT NULL DEFAULT 1
+        )
+    """)
+    
+    # Seed initial team members if table is empty
+    count = conn.execute("SELECT COUNT(*) FROM team_members").fetchone()[0]
+    if count == 0:
+        members = [
+            ("Aarav Sharma", "Senior Developer", 1),
+            ("Priya Nair", "UI/UX Designer", 0),
+            ("Rohan Verma", "Project Manager", 1),
+            ("Ananya Iyer", "Marketing Lead", 0)
+        ]
+        conn.executemany(
+            "INSERT INTO team_members (name, role, is_available) VALUES (?, ?, ?)",
+            members
+        )
+    conn.commit()
+    conn.close()
+
+@app.route("/")
+def index():
+    conn = get_db_connection()
+    members = conn.execute("SELECT * FROM team_members").fetchall()
+    conn.close()
+    return render_template("index.html", members=members)
+
+@app.route("/toggle/<int:member_id>", methods=["POST"])
+def toggle_availability(member_id):
+    conn = get_db_connection()
+    member = conn.execute("SELECT is_available FROM team_members WHERE id = ?", (member_id,)).fetchone()
+    
+    if not member:
+        conn.close()
+        return jsonify({"success": False}), 404
+    
+    # Flip boolean state (1 -> 0 or 0 -> 1)
+    new_status = 0 if member["is_available"] else 1
+    conn.execute("UPDATE team_members SET is_available = ? WHERE id = ?", (new_status, member_id))
+    conn.commit()
+    conn.close()
+    
+    return jsonify({
+        "success": True,
+        "is_available": bool(new_status)
+    })
+
+if __name__ == "__main__":
+    init_db()
+    app.run(debug=True)
